@@ -26,10 +26,12 @@ datasette llm keys set openai
 Then start Datasette against a database:
 
 ```bash
-datasette data.db --root
+datasette data.db --root --internal internal.db
 ```
 
 Open the link it prints to sign in as the root user, then visit `/-/agent` to chat with the assistant. See [Permissions](#permissions) to give other users access.
+
+Conversations are stored in Datasette's [internal database](https://docs.datasette.io/en/latest/internals.html#datasette-s-internal-database). Without `--internal internal.db` that database lives in memory, so your chats are lost when Datasette restarts.
 
 The agent uses [datasette-llm](https://github.com/datasette/datasette-llm) to call language models. `datasette llm` is the [LLM command-line tool](https://llm.datasette.io/), running in the same environment as Datasette. Use it to choose the model the agent should use by default:
 
