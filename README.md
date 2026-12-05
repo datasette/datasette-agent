@@ -15,17 +15,46 @@ Install this plugin in the same environment as Datasette.
 ```bash
 datasette install datasette-agent
 ```
-## Usage
+## Quick start
 
-Visit `/-/agent` to start a conversation with the chat assistant.
+Set an OpenAI API key:
 
-The agent uses [datasette-llm](https://github.com/datasette/datasette-llm) to call language models. Configure a default model for it before visiting `/-/agent`, for example in `datasette.yml`:
+```bash
+datasette llm keys set openai
+```
+
+Then start Datasette against a database:
+
+```bash
+datasette data.db --root
+```
+
+Open the link it prints to sign in as the root user, then visit `/-/agent` to chat with the assistant. See [Permissions](#permissions) to give other users access.
+
+The agent uses [datasette-llm](https://github.com/datasette/datasette-llm) to call language models. `datasette llm` is the [LLM command-line tool](https://llm.datasette.io/), running in the same environment as Datasette. Use it to choose the model the agent should use by default:
+
+```bash
+datasette llm models default gpt-5.4-mini
+```
+
+To use models from other providers, install the matching [LLM plugin](https://llm.datasette.io/en/stable/plugins/directory.html) and set its key:
+
+```bash
+datasette install llm-anthropic
+datasette llm keys set anthropic
+```
+
+For deployments, set keys with environment variables such as `DATASETTE_SECRETS_OPENAI_API_KEY` and the default model in `datasette.yml`. See [datasette-llm's documentation](https://github.com/datasette/datasette-llm#api-key-management) for details:
 
 ```yaml
 plugins:
   datasette-llm:
     default_model: gpt-5.4-mini
 ```
+
+## Usage
+
+Visit `/-/agent` to start a conversation with the chat assistant.
 
 ### Choosing a model
 
