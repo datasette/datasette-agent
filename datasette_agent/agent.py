@@ -117,7 +117,7 @@ async def _run_chain(datasette, actor, conversation_id, control):
     """
     db = datasette.get_internal_database()
 
-    agent_tools = await get_agent_tools(datasette)
+    agent_tools = await get_agent_tools(datasette, actor=actor)
     agent_tools = await filter_tools_for_actor(datasette, actor, agent_tools)
     llm_tools = make_llm_tools(
         agent_tools,

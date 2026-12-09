@@ -65,7 +65,7 @@ async def run_chat(datasette, initial_prompt=None, actor=None, auto_approve=Fals
         [conversation_id, actor_id, None, None, now, now],
     )
 
-    agent_tools = await get_agent_tools(datasette)
+    agent_tools = await get_agent_tools(datasette, actor=actor)
     # There is no panel in the terminal.
     agent_tools = [t for t in agent_tools if t.name != "show_in_panel"]
     agent_tools = await filter_tools_for_actor(datasette, actor, agent_tools)

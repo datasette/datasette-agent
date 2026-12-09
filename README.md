@@ -161,6 +161,25 @@ def register_agent_tools(datasette):
     ]
 ```
 
+The hook can also return an awaitable function that returns the list, if it needs to do async work such as reading from a database.
+
+### Tools for a specific actor
+
+The hook optionally accepts an `actor` argument: the actor the tools are being assembled for. Use it to return tools that belong to one user, such as tools backed by services that user has connected:
+
+```python
+@hookimpl
+def register_agent_tools(datasette, actor):
+    async def inner():
+        if not actor:
+            return []
+        return await tools_configured_by(datasette, actor["id"])
+
+    return inner
+```
+
+`actor` is `None` when there is no current actor, for example in `datasette agent tools`. The hook runs at the start of every chat turn, background agent run and CLI chat session, so it should be fast and should not make network requests. Implementations that do not declare `actor` keep working unchanged.
+
 ### Gating a tool with a permission
 
 `AgentTool` accepts an optional `required_permission: str | None` field. When set, the agent harness calls `datasette.allowed(action=required_permission, actor=actor)` for the current actor before sending the tool list to the LLM. If the actor lacks the permission, the tool is filtered out of the list — the model never sees it and cannot call it. There is no runtime "permission denied" branch your `fn` needs to handle.

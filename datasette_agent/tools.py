@@ -19,20 +19,28 @@ class AgentTool:
     required_permission: str | None = None
 
 
-async def get_agent_tools(datasette):
+async def get_agent_tools(datasette, actor=None):
+    """Return every registered AgentTool for actor (None for no actor).
+
+    The result is not filtered by required_permission - pass it through
+    filter_tools_for_actor() for that."""
     tools = []
-    for result in pm.hook.register_agent_tools(datasette=datasette):
+    for result in pm.hook.register_agent_tools(datasette=datasette, actor=actor):
         result = await await_me_maybe(result)
         if result:
             tools.extend(result)
     return tools
 
 
-async def get_agent_tools_by_plugin(datasette):
+async def get_agent_tools_by_plugin(datasette, actor=None):
     """Return dict mapping plugin name to list of AgentTool instances."""
     grouped = {}
+    available = {"datasette": datasette, "actor": actor}
     for impl in pm.hook.register_agent_tools.get_hookimpls():
-        result = await await_me_maybe(impl.function(datasette=datasette))
+        # Called directly rather than through pm.hook, so pass only the
+        # arguments this implementation declares (pluggy does the same).
+        kwargs = {name: available[name] for name in impl.argnames}
+        result = await await_me_maybe(impl.function(**kwargs))
         if result:
             grouped[impl.plugin_name] = list(result)
     return grouped
