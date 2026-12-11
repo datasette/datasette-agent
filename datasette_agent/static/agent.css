@@ -998,11 +998,26 @@
   text-decoration: underline;
 }
 
-.agent-conversation-date {
+.agent-conversation-meta {
   margin-left: 1rem;
   color: #777;
   font-size: 0.82rem;
+}
+
+.agent-conversation-date {
   white-space: nowrap;
+}
+
+.agent-conversation-model {
+  font-family:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.75rem;
+}
+
+.agent-conversation-model::before {
+  content: "\00B7";
+  margin: 0 0.45em;
+  font-family: system-ui, sans-serif;
 }
 
 /* A conversation whose turn is still running */
@@ -1079,7 +1094,7 @@
     flex: 1;
   }
 
-  .agent-conversation-date {
+  .agent-conversation-meta {
     display: block;
     margin: 0.15rem 0 0;
   }

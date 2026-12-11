@@ -132,7 +132,7 @@ async def agent_index(request, datasette):
     page = min(requested_page, page_count)
     conversations = (
         await db.execute(
-            "SELECT id, title, updated_at FROM agent_conversations "
+            "SELECT id, title, model_id, updated_at FROM agent_conversations "
             f"WHERE {where} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?",
             [*params, AGENT_INDEX_PAGE_SIZE, (page - 1) * AGENT_INDEX_PAGE_SIZE],
         )

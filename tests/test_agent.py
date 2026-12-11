@@ -177,6 +177,33 @@ async def test_agent_index(datasette_instance, cookies):
 
 
 @pytest.mark.asyncio
+async def test_agent_index_shows_conversation_model(datasette_instance, cookies):
+    from datasette_agent.schema import ensure_tables
+
+    db = datasette_instance.get_internal_database()
+    await ensure_tables(db)
+    now = datetime(2026, 10, 31, tzinfo=timezone.utc).isoformat()
+    for conversation_id, title, model_id in (
+        ("with-model", "Has a model", "llama-server/unsloth/Qwen3.5-4B"),
+        ("no-model", "Has no model", None),
+    ):
+        await db.execute_write(
+            "INSERT INTO agent_conversations "
+            "(id, actor_id, title, model_id, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            [conversation_id, "user", title, model_id, now, now],
+        )
+
+    response = await datasette_instance.client.get("/-/agent", cookies=cookies)
+    assert response.status_code == 200
+    assert (
+        '<span class="agent-conversation-model" title="Model used for this '
+        'conversation">llama-server/unsloth/Qwen3.5-4B</span>'
+    ) in response.text
+    assert response.text.count('class="agent-conversation-model"') == 1
+
+
+@pytest.mark.asyncio
 async def test_agent_index_paginates_own_conversations(datasette_instance, cookies):
     from datasette_agent.schema import ensure_tables
     from datasette_agent.views import AGENT_INDEX_PAGE_SIZE
