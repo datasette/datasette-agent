@@ -53,7 +53,7 @@ async def start_background_agent(
 
     # Resolve tools if not provided
     if tools is None:
-        tools = await get_agent_tools(datasette)
+        tools = await get_agent_tools(datasette, actor=actor)
 
     # Launch as asyncio task
     task = asyncio.get_event_loop().create_task(

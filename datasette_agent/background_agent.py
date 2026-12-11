@@ -77,7 +77,7 @@ async def run_background_agent(datasette, actor, agent_id, tools=None):
     )
 
     if tools is None:
-        tools = await get_agent_tools(datasette)
+        tools = await get_agent_tools(datasette, actor=actor)
     tools = [
         t
         for t in tools
