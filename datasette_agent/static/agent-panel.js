@@ -215,6 +215,11 @@ function setupPanel() {
     loadedFrame.contentWindow.addEventListener("pagehide", () => {
       if (loadedFrame === currentFrame) panel.classList.add("agent-panel-loading");
     });
+    // A page the browser brings back from its back-forward cache is ready
+    // as it stands, and no load event will say so.
+    loadedFrame.contentWindow.addEventListener("pageshow", e => {
+      if (e.persisted) revealFrame(loadedFrame);
+    });
     // Remember where links in this page lead, because a blocked page's URL
     // can't be read back from the frame.
     loadedFrame.contentDocument.addEventListener("click", e => {
@@ -389,6 +394,13 @@ function setupPanel() {
 
   // Keeps the saved address current, so a reload reopens the same view
   window.addEventListener("pagehide", refreshUrl);
+
+  // Leaving the chat hides the panel's page too, which covers it. If the
+  // browser then restores the chat from its back-forward cache, nothing
+  // loads again to uncover it.
+  window.addEventListener("pageshow", e => {
+    if (e.persisted && currentFrame && !pendingFrame) panel.classList.remove("agent-panel-loading");
+  });
 
   window.datasetteAgentPanel = {
     open,

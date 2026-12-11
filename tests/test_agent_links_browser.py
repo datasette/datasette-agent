@@ -402,3 +402,28 @@ def test_panel_link_changing_only_the_fragment(page, server):
         ".contentWindow.sameDocument"
     )
     playwright.expect(panel).not_to_have_class(loading)
+
+
+def test_panel_uncovers_after_back_forward_cache_restore(page, server):
+    """Leaving the chat hides the panel's page too, which covers the panel.
+    A browser that then restores the chat from its back-forward cache loads
+    nothing again, so the cover has to come off when the chat is shown.
+
+    Playwright's browsers don't use that cache, so this fires the events a
+    restore would."""
+    panel = page.locator(".agent-panel")
+    page.evaluate(
+        "url => window.datasetteAgentPanel.open(url)", server["prefix"] + "/-/versions"
+    )
+    playwright.expect(panel).to_have_class(re.compile(r"\bagent-panel-ready\b"))
+    page.evaluate("""() => {
+      const frame = document.querySelector('.agent-panel-frame-ready').contentWindow;
+      const fire = (target, type) => target.dispatchEvent(
+        new PageTransitionEvent(type, {persisted: true})
+      );
+      fire(window, 'pagehide');
+      fire(frame, 'pagehide');
+      fire(frame, 'pageshow');
+      fire(window, 'pageshow');
+    }""")
+    playwright.expect(panel).not_to_have_class(re.compile(r"\bagent-panel-loading\b"))
