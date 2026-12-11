@@ -124,6 +124,10 @@
 .agent-header h1 {
   font-size: 1.2rem;
   margin: 0;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .agent-messages {
@@ -953,6 +957,11 @@
   border-radius: 4px;
   padding: 2px 8px;
   white-space: nowrap;
+  /* On narrow screens the badge gives up its space before the title does */
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .agent-conversations {
@@ -1630,13 +1639,6 @@ body.agent-workspace .agent-header {
 
 body.agent-workspace .agent-header > a {
   white-space: nowrap;
-}
-
-body.agent-workspace .agent-header h1 {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 body.agent-workspace .agent-chat-pane {
