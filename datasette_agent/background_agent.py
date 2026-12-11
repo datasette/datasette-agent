@@ -13,7 +13,7 @@ from .messages import (
 )
 from .models import get_agent_model
 from .schema import ensure_tables
-from .tools import AgentTool, get_agent_tools, make_llm_tools
+from .tools import AgentTool, filter_tools_for_actor, get_agent_tools, make_llm_tools
 
 MAX_ITERATIONS = 50
 
@@ -78,6 +78,8 @@ async def run_background_agent(datasette, actor, agent_id, tools=None):
 
     if tools is None:
         tools = await get_agent_tools(datasette)
+    # Same permission filter interactive and CLI chat apply.
+    tools = await filter_tools_for_actor(datasette, actor, tools)
     tools = [
         t
         for t in tools

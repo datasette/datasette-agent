@@ -147,6 +147,7 @@ async def test_background_agent_writes_messages_to_db(datasette_instance):
         start_background_agent,
     )
 
+    await datasette_instance.invoke_startup()
     agent_id = await start_background_agent(
         datasette=datasette_instance,
         actor={"id": "user"},
@@ -197,6 +198,7 @@ async def test_goal_sent_to_model_once(datasette_instance, monkeypatch):
 
     monkeypatch.setattr(llm_echo.EchoAsync, "execute", recording_execute)
 
+    await datasette_instance.invoke_startup()
     agent_id = await start_background_agent(
         datasette=datasette_instance,
         actor={"id": "user"},
@@ -379,6 +381,95 @@ async def test_filter_tools_keeps_authorised(tmp_path):
     names = {t.name for t in filtered}
     assert "spawn_background_agent" in names
     assert "check_background_agent" in names
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pass_tools", [True, False])
+async def test_background_agent_only_offered_permitted_tools(
+    tmp_path, monkeypatch, pass_tools
+):
+    """A background agent must only offer the model tools whose
+    required_permission the actor holds - whether the tools are passed in
+    (as api.start_background_agent does) or resolved internally."""
+    import llm_echo
+
+    import datasette_agent.background_agent as background_agent_module
+    from datasette_agent.api import (
+        get_background_agent_status,
+        start_background_agent,
+    )
+    from datasette_agent.tools import AgentTool
+
+    # "user" may use datasette-agent but NOT datasette-agent-background.
+    ds = Datasette(
+        memory=True,
+        metadata={"plugins": {"datasette-llm": {"default_model": "echo"}}},
+        config={"permissions": {"datasette-agent": {"id": "user"}}},
+        internal=str(tmp_path / "internal.db"),
+    )
+    await ds.invoke_startup()
+
+    async def noop(datasette, actor):
+        return "ok"
+
+    def make_tool(name, required_permission):
+        return AgentTool(
+            name=name,
+            description=name,
+            input_schema={"type": "object", "properties": {}},
+            fn=noop,
+            required_permission=required_permission,
+        )
+
+    tools = [
+        make_tool("forbidden_tool", "datasette-agent-background"),
+        make_tool("permitted_tool", "datasette-agent"),
+        make_tool("open_tool", None),
+    ]
+
+    offered = []
+    original_execute = llm_echo.EchoAsync.execute
+
+    async def recording_execute(self, prompt, *args, **kwargs):
+        offered.append({tool.name for tool in prompt.tools})
+        async for chunk in original_execute(self, prompt, *args, **kwargs):
+            yield chunk
+
+    monkeypatch.setattr(llm_echo.EchoAsync, "execute", recording_execute)
+
+    if pass_tools:
+        # api.start_background_agent passes the tools into run_background_agent.
+        kwargs = {"tools": tools}
+    else:
+        # Make run_background_agent resolve tools itself (the tools=None path).
+        import datasette_agent.api as api_module
+
+        async def no_tools(datasette):
+            return None
+
+        async def fake_get_agent_tools(datasette):
+            return list(tools)
+
+        monkeypatch.setattr(api_module, "get_agent_tools", no_tools)
+        monkeypatch.setattr(
+            background_agent_module, "get_agent_tools", fake_get_agent_tools
+        )
+        kwargs = {}
+
+    agent_id = await start_background_agent(
+        datasette=ds, actor={"id": "user"}, goal=GOAL_THAT_FINISHES, **kwargs
+    )
+
+    for _ in range(20):
+        status = await get_background_agent_status(ds, agent_id)
+        if status["status"] in ("completed", "error"):
+            break
+        await asyncio.sleep(0.2)
+
+    assert status["status"] == "completed"
+    assert offered
+    for names in offered:
+        assert names == {"permitted_tool", "open_tool", "mark_finished"}
 
 
 # --- Context var ---
