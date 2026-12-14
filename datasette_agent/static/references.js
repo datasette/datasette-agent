@@ -91,6 +91,7 @@ export function renderTextWithReferences(el, text, references) {
 
 // Attach the # autocomplete to a textarea. Returns a controller:
 //   getReferences() - the picked references still present in the text
+//   restore(refs)    - restore a draft's picked references
 //   clear()         - forget all references (call after sending)
 //   isOpen()        - true while the suggestion list is showing
 // options.placement is "above" (default, for a composer pinned to the
@@ -370,6 +371,11 @@ export function attachReferencePicker(textarea, options = {}) {
     getReferences() {
       syncWithText();
       return references.map((r) => ({...r}));
+    },
+    restore(refs) {
+      const byKey = new Map(refs.map((r) => [referenceKey(r), r]));
+      references = [...byKey.values()].filter(tokenPresent);
+      renderChips();
     },
     clear() {
       references = [];

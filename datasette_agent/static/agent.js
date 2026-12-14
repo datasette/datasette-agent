@@ -990,9 +990,9 @@ async function streamAgentEvents(url, payload) {
             browserTaskPending = true;
             renderBrowserTask(data);
           } else if (eventType === "resync") {
-            // The running turn moved on (or ended) after this page was
-            // rendered: reload to pick up what has been saved since.
-            reloadKeepingDraft();
+            // A watcher fell behind, or a stale tab tried to send while
+            // a tool was waiting. In the latter case nothing was sent.
+            reloadKeepingDraft(payload);
             return {ok: true};
           } else if (eventType === "stopped") {
             streamDone = true;
@@ -1149,10 +1149,18 @@ function draftKey() {
   return "agent_draft:" + currentConversationId();
 }
 
-function reloadKeepingDraft() {
+function reloadKeepingDraft(unsent) {
   const input = document.getElementById("message-input");
+  const text = [unsent?.message, input?.value].filter(Boolean).join("\n\n");
+  const references = [
+    ...(unsent?.references || []),
+    ...(referencePicker?.getReferences() || []),
+  ];
   try {
-    if (input && input.value) sessionStorage.setItem(draftKey(), input.value);
+    if (text) {
+      sessionStorage.setItem(draftKey(), text);
+      sessionStorage.setItem(draftKey() + ":references", JSON.stringify(references));
+    }
   } catch (err) {}
   window.location.reload();
 }
@@ -1162,8 +1170,12 @@ function reloadKeepingDraft() {
   if (!input) return;
   try {
     const draft = sessionStorage.getItem(draftKey());
+    const refs = sessionStorage.getItem(draftKey() + ":references");
     sessionStorage.removeItem(draftKey());
-    if (draft && !input.value) input.value = draft;
+    sessionStorage.removeItem(draftKey() + ":references");
+    if (!draft || input.value) return;
+    input.value = draft;
+    if (refs) referencePicker.restore(JSON.parse(refs));
   } catch (err) {}
 })();
 

@@ -638,6 +638,32 @@ async def test_claim_past_deadline_expires(
 # ---- complete endpoint + resume ----
 
 
+@pytest.mark.parametrize("already_saved", [False, True])
+@pytest.mark.asyncio
+async def test_continue_after_missing_a_browser_task(
+    datasette_instance, cookies, browser_tool_plugin, already_saved
+):
+    from datasette_agent.messages import insert_message, make_user_message_dict
+
+    ds = datasette_instance
+    conversation_id, task = await suspend_on_browser_task(ds, cookies)
+    if already_saved:
+        await insert_message(
+            ds.get_internal_database(),
+            conversation_id,
+            make_user_message_dict("Continue"),
+        )
+    else:
+        events = await send_message(ds, cookies, conversation_id, "Continue")
+        assert events == [{"event": "resync", "data": {}}]
+    response = await complete_via_api(
+        ds, cookies, conversation_id, task["id"], {"ok": True, "result": 2}
+    )
+    events = _parse_sse(response.text)
+    assert len([e for e in events if e["event"] == "tool_result"]) == 1
+    assert events[-1]["event"] == "done"
+
+
 @pytest.mark.asyncio
 async def test_complete_resumes_tool_and_continues_chain(
     datasette_instance, cookies, browser_tool_plugin
