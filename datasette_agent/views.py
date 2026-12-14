@@ -477,10 +477,17 @@ async def agent_stream(request, datasette):
     references = data.get("references") or []
     panel_url = _clean_panel_url(data.get("panel_url"))
 
+    # A disconnected stream or a stale tab may have missed a question or
+    # browser task. Appending a user message would separate the tool call
+    # from its result and prevent the chain from resuming on answer.
+    state = await _conversation_resume_state(db, conversation_id)
+
     # One turn at a time per conversation. No await between this check
     # and starting the turn, so two requests can't both get past it.
     if get_turn(datasette, conversation_id) is not None:
         return Response.json({"error": ALREADY_RUNNING_MESSAGE}, status=409)
+    if state != "not_suspended":
+        return _sse_response(_resync_event())
 
     return _turn_response(
         lambda: run_agent(

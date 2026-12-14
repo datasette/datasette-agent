@@ -251,6 +251,27 @@ def test_raw_urls_and_saved_reasoning_are_protected(page):
     assert page.external_requests == []
 
 
+def test_resync_restores_message_sent_from_stale_page(page):
+    page.route(
+        "**/stream",
+        lambda route: route.fulfill(
+            status=200,
+            content_type="text/event-stream",
+            body="event: resync\ndata: {}\n\n",
+        ),
+    )
+    with page.expect_navigation():
+        page.evaluate("""() => {
+            window.sendMessage("", "Continue with #orders", [
+                {type: "table", name: "orders", id: "test/orders"}
+            ]);
+        }""")
+    playwright.expect(page.locator("#message-input")).to_have_value(
+        "Continue with #orders"
+    )
+    playwright.expect(page.locator(".agent-ref-chip")).to_contain_text("orders")
+
+
 def test_streamed_links_are_protected_before_receiving_a_href(page):
     events = []
     for event, text in [

@@ -619,6 +619,89 @@ async def suspend_on_approve_edit(datasette, cookies):
 
 
 @pytest.mark.asyncio
+async def test_continue_after_missing_a_question(
+    datasette_instance, cookies, ask_tool_plugin
+):
+    """The stream disconnected before the browser saw the approval prompt."""
+    from datasette_agent.agent import run_agent
+
+    ds = datasette_instance
+    conversation_id = await start_conversation(ds, cookies)
+    turn = run_agent(
+        ds,
+        {"id": "user"},
+        conversation_id,
+        json.dumps(
+            {"tool_calls": [{"name": "approve_edit", "arguments": {"path": "/tmp"}}]}
+        ),
+    )
+    stream = turn.events()
+    async for chunk in stream:
+        if chunk.startswith("event: tool_call\n"):
+            break
+    else:
+        pytest.fail("Expected a tool call before the question")
+    await stream.aclose()
+    await turn.task
+    [question] = await get_questions(ds)
+    assert question["status"] == "pending"
+
+    # A new user message here would leave a tool call without an output.
+    events = await send_message(ds, cookies, conversation_id, "Continue")
+    assert events == [{"event": "resync", "data": {}}]
+    db = ds.get_internal_database()
+    rows = (await db.execute("SELECT role FROM agent_messages ORDER BY id")).rows
+    assert [row["role"] for row in rows] == ["user", "assistant"]
+
+    # Reloading shows the original question. Only answering it resumes the tool.
+    page = await ds.client.get(f"/-/agent/{conversation_id}", cookies=cookies)
+    assert question["id"] in page.text
+    response = await answer_via_api(ds, cookies, conversation_id, question["id"], False)
+    events = _parse_sse(response.text)
+    results = [e["data"] for e in events if e["event"] == "tool_result"]
+    assert len(results) == 1
+    assert json.loads(results[0]["output"])["approved"] is False
+    assert events[-1]["event"] == "done"
+
+
+@pytest.mark.asyncio
+async def test_resume_after_continue_was_already_saved(
+    datasette_instance, cookies, ask_tool_plugin
+):
+    from datasette_agent.messages import (
+        insert_message,
+        load_messages,
+        make_user_message_dict,
+    )
+
+    ds = datasette_instance
+    conversation_id, question = await suspend_on_approve_edit(ds, cookies)
+    db = ds.get_internal_database()
+    # Older versions saved "Continue" even though the tool was still waiting.
+    await insert_message(db, conversation_id, make_user_message_dict("Continue"))
+    response = await answer_via_api(ds, cookies, conversation_id, question["id"], True)
+    events = _parse_sse(response.text)
+    results = [e["data"] for e in events if e["event"] == "tool_result"]
+    assert len(results) == 1
+    assert json.loads(results[0]["output"])["approved"] is True
+    assert events[-1]["event"] == "done"
+
+    # The next turn also needs a valid history. Keep the original audit rows.
+    await send_message(ds, cookies, conversation_id, "Another question")
+    messages = await load_messages(db, conversation_id)
+    assert [m.role for m in messages] == [
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+    ]
+    assert messages[-2].parts[0].text == "Another question"
+    assert (await db.execute("SELECT count(*) FROM agent_messages")).first()[0] == 7
+
+
+@pytest.mark.asyncio
 async def test_answer_resumes_tool_and_continues_chain(
     datasette_instance, cookies, ask_tool_plugin
 ):
