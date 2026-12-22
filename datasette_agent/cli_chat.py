@@ -48,7 +48,36 @@ async def _ask_user_in_terminal(question):
     raise QuestionsNotSupported("Unsupported question type: {}".format(question_type))
 
 
+async def _stop_background_agents(datasette):
+    """Stop the background agents this chat started and is still running.
+
+    They run in this process, so they end with it. Record that, or they
+    would stay marked as running in a persistent internal database.
+    """
+    db = datasette.get_internal_database()
+    now = datetime.now(timezone.utc).isoformat()
+    for agent_id, task in list(
+        getattr(datasette, "_background_agent_tasks", {}).items()
+    ):
+        await db.execute_write(
+            "UPDATE agent_background_agents "
+            "SET status = 'error', error = ?, updated_at = ? "
+            "WHERE id = ? AND status IN ('pending', 'running')",
+            ["Interrupted: datasette agent chat exited", now, agent_id],
+        )
+        task.cancel()
+
+
 async def run_chat(datasette, initial_prompt=None, actor=None, auto_approve=False):
+    # Checked by our startup hook
+    datasette._agent_cli_chat = True
+    try:
+        await _run_chat(datasette, initial_prompt, actor, auto_approve)
+    finally:
+        await _stop_background_agents(datasette)
+
+
+async def _run_chat(datasette, initial_prompt, actor, auto_approve):
     await datasette.invoke_startup()
     db = datasette.get_internal_database()
     await ensure_tables(db)
@@ -127,6 +156,14 @@ async def run_chat(datasette, initial_prompt=None, actor=None, auto_approve=Fals
 
         chain_kwargs = {}
         if first_message:
+            # Shown in the web interface's list of conversations
+            title = user_message[:100]
+            if len(user_message) > 100:
+                title += "..."
+            await db.execute_write(
+                "UPDATE agent_conversations SET title = ?, model_id = ? WHERE id = ?",
+                [title, model.model_id, conversation_id],
+            )
             chain_kwargs["system"] = system_prompt
             first_message = False
 

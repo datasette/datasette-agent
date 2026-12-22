@@ -1,8 +1,12 @@
+import asyncio
 import json
+import sqlite3
 
 import pytest
 from click.testing import CliRunner
 from datasette.cli import cli
+
+from datasette_agent.schema import SCHEMA_SQL
 
 
 @pytest.mark.parametrize("option", ["-c", "--config"])
@@ -261,3 +265,71 @@ def test_chat_setting_uses_datasette_validation():
     )
     assert result.exit_code == 2
     assert '"settings.default_page_size" should be an integer' in result.output
+
+
+def _chat(internal, prompt, *options):
+    args = ["agent", "chat", "-m", "echo", "--internal", str(internal), *options]
+    result = CliRunner().invoke(cli, [*args, "-p", prompt])
+    assert result.exit_code == 0, result.output
+    return result
+
+
+def test_chat_internal_keeps_conversations(tmp_path):
+    internal = tmp_path / "internal.db"
+    _chat(internal, "first question")
+    _chat(internal, "second question", "--root")
+    with sqlite3.connect(internal) as db:
+        conversations = db.execute(
+            "SELECT id, actor_id, title, model_id FROM agent_conversations "
+            "ORDER BY rowid"
+        ).fetchall()
+        assert [row[1:] for row in conversations] == [
+            ("cli", "first question", "echo"),
+            ("root", "second question", "echo"),
+        ]
+        for conversation_id, _, text, _ in conversations:
+            messages = db.execute(
+                "SELECT role, message_json FROM agent_messages "
+                "WHERE conversation_id = ? ORDER BY id",
+                [conversation_id],
+            ).fetchall()
+            assert [role for role, _ in messages] == ["user", "assistant"]
+            assert text in messages[0][1]
+
+
+def test_chat_internal_leaves_running_background_agents_alone(tmp_path):
+    # A web server using the same internal database may still be running these
+    internal = tmp_path / "internal.db"
+    with sqlite3.connect(internal) as db:
+        db.executescript(SCHEMA_SQL)
+        db.execute(
+            "INSERT INTO agent_conversations (id, created_at, updated_at) "
+            "VALUES ('chat', 'now', 'now')"
+        )
+        db.executemany(
+            "INSERT INTO agent_background_agents "
+            "(id, conversation_id, goal, status, created_at, updated_at) "
+            "VALUES (?, 'chat', 'Test', ?, 'now', 'now')",
+            [("a", "pending"), ("b", "running")],
+        )
+    _chat(internal, "hello")
+    with sqlite3.connect(internal) as db:
+        assert db.execute(
+            "SELECT id, status, error FROM agent_background_agents ORDER BY id"
+        ).fetchall() == [("a", "pending", None), ("b", "running", None)]
+
+
+def test_chat_internal_marks_its_own_unfinished_background_agents(
+    tmp_path, monkeypatch
+):
+    async def never_finishes(datasette, actor, agent_id, tools=None):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr("datasette_agent.api.run_background_agent", never_finishes)
+    internal = tmp_path / "internal.db"
+    spawn = {"name": "spawn_background_agent", "arguments": {"goal": "Test"}}
+    _chat(internal, json.dumps({"tool_calls": [spawn]}), "--root")
+    with sqlite3.connect(internal) as db:
+        assert db.execute(
+            "SELECT status, error FROM agent_background_agents"
+        ).fetchall() == [("error", "Interrupted: datasette agent chat exited")]
