@@ -416,10 +416,30 @@ async def load_messages(db, conversation_id):
     the original payload so UI rendering / export still has access to the rich
     form.
     """
+    # Older versions accepted messages from tabs that missed a question
+    # or browser task. Ignore those failed sends on replay, so the pending
+    # call can resume and its eventual result follows it on later turns.
+    # Keep the original messages in the transcript and export.
     rows = (
         await db.execute(
-            "SELECT message_json FROM agent_messages "
-            "WHERE conversation_id = ? ORDER BY id",
+            """
+            SELECT m.message_json FROM agent_messages m
+            WHERE m.conversation_id = ? AND (
+                m.role != 'user' OR (
+                    NOT EXISTS (
+                        SELECT 1 FROM agent_questions q
+                        WHERE q.conversation_id = m.conversation_id
+                        AND q.created_at < m.created_at AND m.created_at < q.answered_at
+                    )
+                    AND NOT EXISTS (
+                        SELECT 1 FROM agent_browser_tasks t
+                        WHERE t.conversation_id = m.conversation_id
+                        AND t.created_at < m.created_at AND m.created_at < t.completed_at
+                    )
+                )
+            )
+            ORDER BY m.id
+            """,
             [conversation_id],
         )
     ).rows
