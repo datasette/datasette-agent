@@ -107,7 +107,11 @@ def startup(datasette):
     from .api import reconcile_running_agents
 
     async def inner():
-        await reconcile_running_agents(datasette)
+        # Agents still marked as running were abandoned by a restart, unless
+        # this is "datasette agent chat --internal": a web server using the
+        # same internal database may be running them right now.
+        if not getattr(datasette, "_agent_cli_chat", False):
+            await reconcile_running_agents(datasette)
 
     return inner
 
@@ -352,6 +356,11 @@ def register_commands(cli):
         help="nested.key, value setting to use in Datasette configuration",
     )
     @click.option(
+        "--internal",
+        type=click.Path(dir_okay=False),
+        help="Path to a persistent Datasette internal SQLite database",
+    )
+    @click.option(
         "--root",
         "use_root",
         is_flag=True,
@@ -365,7 +374,15 @@ def register_commands(cli):
     )
     @click.option("--unsafe", is_flag=True, help="Equivalent to --root --yes")
     def chat(
-        files, prompt, model_id, config_file, settings, use_root, auto_approve, unsafe
+        files,
+        prompt,
+        model_id,
+        config_file,
+        settings,
+        internal,
+        use_root,
+        auto_approve,
+        unsafe,
     ):
         "Interactive chat session with the agent"
         from datasette.app import Datasette
@@ -395,7 +412,7 @@ def register_commands(cli):
                 "default_model"
             ] = model_id
 
-        ds = Datasette(db_files, config=config, **kwargs)
+        ds = Datasette(db_files, config=config, internal=internal, **kwargs)
         if unsafe:
             use_root = True
             auto_approve = True
